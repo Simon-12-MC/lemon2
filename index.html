@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>LemonUnblocked 3.0</title>
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <link rel="shortcut icon" href="/lemonunblocked-logo.png" />
+    <meta name="viewport" content="initial-scale=1, width=device-width" />
+    <script>
+      (() => {
+        const backupKey = 'lemonRecoveryBackup';
+        const appKeys = ['options', 'lemonSavedTabs', 'lemonLoaderSession', 'lemonBrowserProfiles', 'lemonBrowserActiveProfileId', 'lemonBrowserHistory'];
+        const volatileKeys = ['lemonLoaderSession', 'lemonSavedTabs', 'lemonBrowserProfiles', 'lemonBrowserHistory', 'lemonLuminSdkGamesCacheV1', 'lemonWeatherDataCacheV1', 'lemonWeatherCoordsCache', backupKey];
+        const recoveryOptions = {
+          activeCssPresetId: null,
+          customGlobalCss: '',
+          customThemeCss: '',
+          customFontFamily: '',
+          customPadding: '',
+          customBorderRadius: '',
+          customBackgroundImage: '',
+          cssEditorPresets: [],
+          globalFont: 'Inter',
+          visualRefreshVersion: 'clean-dark-2026',
+          theme: 'dark',
+          themeName: 'darkTheme',
+          type: 'dark',
+          bgDesign: 'grid',
+          bgTransparency: 18,
+          navScale: 1,
+          uiScale: 1,
+          newTabPage: 'lemon',
+          siteTextColor: '#ecf7f1',
+          siteMutedTextColor: 'rgba(199, 215, 207, 0.72)',
+          bgColor: '#0b1010',
+          bgDesignColor: '118, 214, 186',
+          glowWrapperColor: '215, 243, 107',
+          quickModalBgColor: '#121a18',
+          tabColor: '#17211ecc',
+          tabOutline: '#32443e',
+          barColor: '#0f1716',
+          tabBarColor: '#0b1211',
+          omninputColor: '#141d1bcc',
+          menuColor: '#121a18',
+          sidebarToggles: { showDiscord: false },
+        };
+        const isQuotaError = (error) => /quota|storage/i.test(String(error?.name || '') + ' ' + String(error?.message || '')) || error?.code === 22 || error?.code === 1014;
+        const pruneForQuota = () => {
+          for (const key of volatileKeys) {
+            try { localStorage.removeItem(key); } catch {}
+          }
+          try {
+            const options = JSON.parse(localStorage.getItem('options') || '{}');
+            for (const key of ['customBackgroundImage', 'customGlobalCss', 'customThemeCss']) options[key] = '';
+            options.cssEditorPresets = [];
+            localStorage.setItem('options', JSON.stringify(options));
+          } catch {
+            try { localStorage.removeItem('options'); } catch {}
+          }
+        };
+        const safeSet = (key, value, retry = true) => {
+          try {
+            localStorage.setItem(key, value);
+            return true;
+          } catch (error) {
+            if (!retry || !isQuotaError(error)) return false;
+          }
+          pruneForQuota();
+          try {
+            localStorage.setItem(key, value);
+            return true;
+          } catch {
+            return false;
+          }
+        };
+        const backup = (reason) => {
+          try {
+            safeSet(backupKey, JSON.stringify({
+              reason,
+              at: new Date().toISOString(),
+              values: Object.fromEntries(appKeys.map((key) => {
+                const value = localStorage.getItem(key);
+                return [key, typeof value === 'string' && value.length > 4000 ? `${value.slice(0, 4000)}...` : value];
+              })),
+            }), false);
+          } catch {}
+        };
+        const repair = (reason, clearSessions = false) => {
+          backup(reason);
+          pruneForQuota();
+          try {
+            const options = JSON.parse(localStorage.getItem('options') || '{}');
+            const repaired = {
+              ...options,
+              ...recoveryOptions,
+            };
+            if (!safeSet('options', JSON.stringify(repaired))) {
+              localStorage.removeItem('options');
+              safeSet('options', JSON.stringify(recoveryOptions));
+            }
+          } catch {
+            localStorage.removeItem('options');
+            safeSet('options', JSON.stringify(recoveryOptions));
+          }
+          if (clearSessions) {
+            localStorage.removeItem('lemonSavedTabs');
+            localStorage.removeItem('lemonLoaderSession');
+            localStorage.removeItem('lemonBrowserProfiles');
+          }
+        };
+        const isDangerousCss = (value) => {
+          const css = String(value || '').replace(/\/\*[\s\S]*?\*\//g, '');
+          if (!css.trim()) return false;
+          const ruleRe = /([^{}]+)\{([^{}]+)\}/g;
+          const hiddenDecl = /\b(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*(?:0|0\.0+)(?:\s*!important)?\s*(?:;|$)|transform\s*:\s*scale(?:3d)?\(\s*0|clip-path\s*:\s*inset\(\s*100%)/i;
+          let match;
+          while ((match = ruleRe.exec(css))) {
+            if (!hiddenDecl.test(match[2])) continue;
+            const selectors = match[1].split(',').map((selector) => selector.trim().toLowerCase().replace(/\s+/g, ' '));
+            if (selectors.some((selector) => selector === '*' || selector === ':root' || selector === 'html' || selector === 'body' || selector === '#root' || selector === '#root *' || selector === '#root > *' || /^(?:html|body|#root)(?:[\s>+~.#:[\[]|$)/.test(selector))) {
+              return true;
+            }
+          }
+          return false;
+        };
+        const params = new URLSearchParams(location.search);
+        if (params.get('safe') === '1') {
+          try {
+            sessionStorage.removeItem('lemonRecoveryCount');
+          } catch {}
+          repair('safe-query', true);
+          history.replaceState(null, '', location.pathname || '/');
+          return;
+        }
+        try {
+          const options = JSON.parse(localStorage.getItem('options') || '{}');
+          if (isDangerousCss(options.customGlobalCss) || isDangerousCss(options.customThemeCss)) {
+            repair('dangerous-css', false);
+          }
+        } catch {}
+      })();
+    </script>
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-HWLK0PZVBM"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+      gtag('config', 'G-HWLK0PZVBM', { send_page_view: false });
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/startup.jsx"></script>
+    <style>
+      body {
+        background-size: 24px 24px;
+        opacity: 1;
+      }
+    </style>
+  </body>
+</html>
